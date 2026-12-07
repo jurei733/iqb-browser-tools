@@ -16,6 +16,8 @@ function check(db){return query(db,'PRAGMA integrity_check').every(row=>Object.v
 const readValue=value=>value===null?'#null#':String(value);
 const nullableNumber=value=>value===null||value===undefined?null:Number.isSafeInteger(Number(value))?Number(value):String(value);
 
+export function codingResponse(r,version){const status=r['status_'+version]??r.status;return {id:r.variableid,value:readValue(r.value),status:STATUS[status]??'UNKNOWN_'+status,code:nullableNumber(r['code_'+version]),score:nullableNumber(r['score_'+version])};}
+
 /** Native snapshots retain every table. The browser projection is kept separate. */
 export class CodingBoxDatabase {
  constructor(SQL,bytes,creator='Browser',version='v3'){
@@ -39,7 +41,7 @@ export class CodingBoxDatabase {
   for(const l of optional('unitlog'))units.get(l.unitid)?.logs.push({key:l.key,parameter:l.parameter??'',ts:exactTime(l.ts)});
   for(const s of optional('unitlaststate'))units.get(s.unitid)?.laststate.push({key:s.key,value:s.value??''});
   for(const c of optional('chunk')){let variables=[];try{variables=parseJSON(c.variables||'[]');}catch{variables=String(c.variables||'').split(/[ ,]+/).filter(Boolean);}variables=variables.flatMap(v=>{const forms=subforms.get(stringifyJSON([c.unitid,String(v)]));return forms?[...forms].map(sf=>sf?sf+'##'+v:v):[v];});units.get(c.unitid)?.chunks.push({id:c.key,type:c.type||'',ts:String(c.ts||0),variables});}
-  for(const r of this.rows){const unit=units.get(r.unitid);if(!unit){if(group!==null)continue;throw Error('Antwort ohne zugehörige Aufgabe.');}let sf=unit.subforms.find(s=>s.id===(r.subform||''));if(!sf){sf={id:r.subform||'',responses:[]};unit.subforms.push(sf);}const status=r['status_'+this.version]??r.status;sf.responses.push({id:r.variableid,value:readValue(r.value),status:STATUS[status]??'UNKNOWN_'+status,code:nullableNumber(r['code_'+this.version]),score:nullableNumber(r['score_'+this.version])});}
+  for(const r of this.rows){const unit=units.get(r.unitid);if(!unit){if(group!==null)continue;throw Error('Antwort ohne zugehörige Aufgabe.');}let sf=unit.subforms.find(s=>s.id===(r.subform||''));if(!sf){sf={id:r.subform||'',responses:[]};unit.subforms.push(sf);}sf.responses.push(codingResponse(r,this.version));}
   return [...people.values()];
  }
  import(){throw Error('Zum Ergänzen zuerst als Browser-Tools-Datenbank speichern. Die vollständige Coding-Box-Sicherung bleibt erhalten.');}

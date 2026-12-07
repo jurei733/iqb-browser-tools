@@ -1,21 +1,10 @@
+import {native} from './native-snapshot.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import initSqlJs from 'sql.js';
 import {OutputDatabase} from '../src/database.js';
 import {responseRecords} from '../src/data.js';
 const SQL=await initSqlJs();
-function native(){const db=new SQL.Database();db.run(`
- CREATE TABLE workspace(id INTEGER,name TEXT,settings TEXT);INSERT INTO workspace VALUES(7,'Prüfung','{"keep":true}');
- CREATE TABLE persons(id INTEGER,workspace_id INTEGER,"group" TEXT,login TEXT,code TEXT);INSERT INTO persons VALUES(10,7,'G','001','00');
- CREATE TABLE bookletinfo(id INTEGER,name TEXT,size INTEGER);INSERT INTO bookletinfo VALUES(20,'B',123);
- CREATE TABLE booklet(id INTEGER,infoid INTEGER,personid INTEGER,firstts INTEGER,lastts INTEGER);INSERT INTO booklet VALUES(30,20,10,1000,2000);
- CREATE TABLE unit(id INTEGER,bookletid INTEGER,name TEXT,alias TEXT);INSERT INTO unit VALUES(40,30,'U','alias');
- CREATE TABLE response(id INTEGER,unitid INTEGER,variableid TEXT,value TEXT,status INTEGER,subform TEXT,status_v1 INTEGER,code_v1 INTEGER,score_v1 INTEGER,status_v2 INTEGER,code_v2 INTEGER,score_v2 INTEGER,status_v3 INTEGER,code_v3 INTEGER,score_v3 INTEGER);
- INSERT INTO response VALUES(50,40,'a','["A","C"]',3,'',5,0,0,NULL,NULL,NULL,5,0,0);
- INSERT INTO response VALUES(51,40,'b','Text; "Zitat"',3,'',8,NULL,NULL,5,2,2,5,2,2);
- INSERT INTO response VALUES(52,40,'c','#null#',2,'',2,NULL,NULL,NULL,NULL,NULL,2,NULL,NULL);
- CREATE TABLE coding_job(id INTEGER,notes TEXT);INSERT INTO coding_job VALUES(9,'unverändert');
- CREATE TABLE unknown_future_table(payload BLOB);INSERT INTO unknown_future_table VALUES(x'000102FF');`);const bytes=db.export();db.close();return bytes;}
 test('Coding-Box snapshots open with explicit versions, preserve zero and null, and keep every native table byte for byte',()=>{const bytes=native(),db=new OutputDatabase(SQL,bytes);try{assert.equal(db.summary().format,'coding-box');const records=responseRecords(db.people());assert.deepEqual(records.map(r=>r.responseCode),[0,2,null]);assert.deepEqual(records.map(r=>r.responseScore),[0,2,null]);db.setVersion('v1');assert.equal(responseRecords(db.people())[1].responseStatus,'CODING_INCOMPLETE');db.setVersion('v2');assert.equal(responseRecords(db.people())[1].responseScore,2);assert.deepEqual(db.exportCodingBox(),bytes);assert.throws(()=>db.import([]),/Arbeitskopie|Browser/);}finally{db.close();}});
 test('Coding-Box → nullable Browser SQLite → Coding-Box restores the complete original backup',()=>{const bytes=native(),db=new OutputDatabase(SQL,bytes);let browser;try{browser=new OutputDatabase(SQL,db.exportBrowser());assert.equal(browser.version,3);assert.deepEqual(responseRecords(browser.people()).map(r=>r.responseScore),[0,2,null]);assert.equal(browser.check().ok,true);assert.deepEqual(browser.exportCodingBox(),bytes);browser.run("UPDATE response SET value='changed' WHERE variableId='b'");assert.throws(()=>browser.exportCodingBox(),/verändert/);}finally{browser?.close();db.close();}});
 test('new Browser SQLite exports a native Coding-Box response graph with version 3 codes',()=>{const original=new OutputDatabase(SQL,native());let browser,restored;try{browser=new OutputDatabase(SQL);browser.import(original.people());restored=new OutputDatabase(SQL,browser.exportCodingBox());assert.equal(restored.summary().people,1);assert.equal(restored.summary().responses,3);const records=responseRecords(restored.people());assert.deepEqual(records.map(r=>r.responseCode),[0,2,null]);assert.deepEqual(records.map(r=>r.responseValue),['["A","C"]','Text; "Zitat"','#null#']);}finally{restored?.close();browser?.close();original.close();}});
