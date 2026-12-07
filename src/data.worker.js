@@ -1,3 +1,4 @@
+import {openCodingFile} from './file-coding-box.js';
 import initSqlJs from 'sql.js';
 import wasmURL from 'sql.js/dist/sql-wasm.wasm?url';
 import {DOMParser,XMLSerializer} from '@xmldom/xmldom';
@@ -16,6 +17,8 @@ import {tableWorkbook,csvString} from './toolbox.js';
 globalThis.DOMParser=DOMParser;globalThis.XMLSerializer=XMLSerializer;
 let SQL,db,people=[],windowsDirectPeople=[];
 async function run(op,args,progress) {
+  if(db?.direct&&['db-import','db-sizes','db-save','db-export'].includes(op))
+    throw Error('Diese Funktion ist in der schreibgeschützten Direktansicht nicht verfügbar.');
   switch(op){
     case 'prepare':return prepare(args.kind,args,progress);
     case 'coding':return readCodingFiles(args.files.map(f=>({name:f.name,webkitRelativePath:f.relativePath||'',arrayBuffer:async()=>f.bytes.buffer.slice(f.bytes.byteOffset,f.bytes.byteOffset+f.bytes.byteLength)})));
@@ -25,9 +28,19 @@ async function run(op,args,progress) {
     case 'set-data':people=normalizePeople(args.people);return {people:people.length};
     case 'export-data':return exportData(args.format,people,args.options,args.sizes);
     case 'reviews':return reviewsWorkbook(args.reviews,args.options);
-    case 'open-db':case 'new-db':{SQL??=await initSqlJs({locateFile:()=>wasmURL});const next=new OutputDatabase(SQL,op==='open-db'?args.bytes:null,args.creator);db?.close();db=next;return db.summary();}
+    case 'open-db':case 'new-db':{
+      let next;
+      if(op==='open-db'&&args.file)next=await openCodingFile(args.file);
+      else {
+        SQL??=await initSqlJs({locateFile:()=>wasmURL});
+        next=new OutputDatabase(SQL,op==='open-db'?args.bytes:null,args.creator);
+      }
+      let info;
+      try{info=next.summary();}catch(error){next.close();throw error;}
+      db?.close();db=next;return info;
+    }
     case 'db-summary':return requireDB().summary();
-    case 'db-page':return databasePage(requireDB().people(args.group||null),args);
+    case 'db-page':return requireDB().direct?db.page(args):databasePage(requireDB().people(args.group||null),args);
     case 'db-import':{const windows=args.windows==='64'?'64':args.windows===true;if(args.files)return importDatabaseFiles(requireDB(),args.files,{windows,merge:args.merge!==false,options:args.options,onWarning:progress});const data=args.people?normalizePeople(args.people,{windows}):people;return requireDB().import(data,{merge:args.merge!==false,windows});}
     case 'db-sizes':return requireDB().setSizes(args.sizes);
     case 'db-check':return requireDB().check();
