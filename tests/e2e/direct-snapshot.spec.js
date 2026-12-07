@@ -191,3 +191,129 @@ test('rapid filters skip superseded requests and display the last result',async(
   expect(searches).not.toContain('obsolete');
   expect(searches.at(-1)).toBe('absent');
 });
+
+test('cancelling a queued replacement preserves the displayed, stored and downloaded copy',async({page})=>{
+  await database(page);
+  await selectSnapshot(page,'copy','older.sqlite');
+  const original=Buffer.from(native());
+  await selectSnapshot(page,'copy','original.sqlite',original);
+  // Queue the replacement behind a real IndexedDB transaction. Release it
+  // only after cancellation, so the test does not depend on disk speed.
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('iqb-toolbox-files');
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const tx=open.result.transaction('files','readwrite');
+      const store=tx.objectStore('files');
+      tx.oncomplete=()=>open.result.close();
+      window.holdWrite=true;
+      function hold(){if(window.holdWrite)store.get('hold').onsuccess=hold;}
+      hold();
+      const put=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(value,key){
+        const request=put.call(this,value,key);
+        if(key==='latest'){
+          IDBObjectStore.prototype.put=put;
+          window.replacementQueued=true;
+        }
+        return request;
+      };
+      resolve();
+    };
+  }));
+  try{
+    await page.click('#db-new');
+    await page.waitForFunction(()=>window.replacementQueued);
+    await page.click('.cancel-job');
+  }finally{await page.evaluate(()=>{window.holdWrite=false;});}
+  await expect(page.locator('.cancel-job')).toHaveCount(0);
+  await expect(page.locator('#db-summary')).toContainText('original.sqlite');
+  await expect(page.locator('#db-page-status')).toContainText('von 3 Antworten');
+  // Read persistence without re-opening it. Restore would mask a stale worker,
+  // while Save itself writes latest.
+  const stored=await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('iqb-toolbox-files');
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const req=open.result.transaction('files').objectStore('files').get('latest');
+      req.onsuccess=()=>resolve(req.result.name);
+      req.onerror=()=>reject(req.error);
+      open.result.close();
+    };
+  }));
+  expect(stored).toBe('original.sqlite');
+  const [download]=await Promise.all([page.waitForEvent('download'),page.click('#db-save')]);
+  expect(download.suggestedFilename()).toBe('original.sqlite');
+  expect(await readFile(await download.path())).toEqual(original);
+  await page.click('#db-backup');
+  await expect(page.locator('#db-summary')).toContainText('older.sqlite');
+});
+
+test('late cancellation after commit uses the newly committed database throughout',async({page})=>{
+  await database(page);
+  await selectSnapshot(page,'copy','before.sqlite');
+  await page.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value,key){
+      if(key==='latest'){
+        IDBObjectStore.prototype.put=put;
+        this.transaction.addEventListener('complete',()=>{
+          document.querySelector('.cancel-job').click();
+          window.cancelledAfterCommit=true;
+        });
+      }
+      return put.call(this,value,key);
+    };
+  });
+  await page.click('#db-new');
+  await page.waitForFunction(()=>window.cancelledAfterCommit);
+  await expect(page.locator('.cancel-job')).toHaveCount(0);
+  await expect(page.locator('#db-summary')).toContainText('0Antworten');
+  await expect(page.locator('#db-page-status')).toContainText('Keine passenden Einträge');
+  const [download]=await Promise.all([page.waitForEvent('download'),page.click('#db-save')]);
+  expect(download.suggestedFilename()).toBe('Testcenter-Output.sqlite');
+  const SQL=await initSqlJs(),db=new SQL.Database(await readFile(await download.path()));
+  try{expect(db.exec("SELECT name FROM sqlite_master WHERE name='coding_job'")).toEqual([]);}
+  finally{db.close();}
+  await page.click('#db-backup');
+  await expect(page.locator('#db-summary')).toContainText('before.sqlite');
+  await expect(page.locator('#db-page-status')).toContainText('von 3 Antworten');
+});
+
+test('navigation follows the restored page in both directions',async({page})=>{
+  await database(page);
+  const SQL=await initSqlJs(),db=new SQL.Database(native());
+  db.run(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<150)
+    INSERT INTO response(id,unitid,variableid,value,status,subform)
+      SELECT 100+i,40,'extra'||i,'answer',3,'' FROM n`);
+  const bytes=db.export();db.close();
+  await selectSnapshot(page,'copy','many.sqlite',bytes);
+  await selectSnapshot(page,'direct','few.sqlite');
+  await expect(page.locator('#db-next')).toBeDisabled();
+  await page.click('#db-restore');
+  await expect(page.locator('#db-page-status')).toContainText('1–100 von 153');
+  await page.click('#db-next');
+  await expect(page.locator('#db-page-status')).toContainText('101–153 von 153');
+  await expect(page.locator('#db-next')).toBeDisabled();
+  await page.click('#db-prev');
+  await expect(page.locator('#db-next')).toBeEnabled();
+  await page.click('#db-new');
+  await expect(page.locator('#db-next')).toBeDisabled();
+  await expect(page.locator('#db-inspect-version')).toBeDisabled();
+  await page.click('#db-backup');
+  await expect(page.locator('#db-inspect-version')).toBeEnabled();
+  await expect(page.locator('#db-next')).toBeEnabled();
+});
+
+test('direct view rejects a person from another workspace and retains the open file',async({page})=>{
+  await database(page);
+  await selectSnapshot(page,'direct','valid.sqlite');
+  const SQL=await initSqlJs(),db=new SQL.Database(native());
+  db.run('UPDATE persons SET workspace_id=999');
+  const buffer=Buffer.from(db.export());db.close();
+  await page.setInputFiles('#db-file',{name:'mixed.sqlite',mimeType:'application/octet-stream',buffer});
+  await expect(page.locator('#notice.error')).toContainText('persons.workspace_id');
+  await expect(page.locator('#db-summary')).toContainText('valid.sqlite');
+  await page.click('#db-filter');
+  await expect(page.locator('#db-table')).toContainText('Zitat');
+});

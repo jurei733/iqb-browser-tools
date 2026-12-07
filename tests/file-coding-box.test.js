@@ -51,6 +51,10 @@ test('reject missing required fields and broken links, allow absent version fiel
     ['ALTER TABLE response DROP COLUMN value',/response\.value/],
     ['ALTER TABLE persons DROP COLUMN "group"',/persons\.group/],
     ['CREATE TABLE unitlog(unitid,key,ts)',/unitlog\.parameter/],
+    ['ALTER TABLE persons DROP COLUMN workspace_id',/persons\.workspace_id/],
+    ['UPDATE persons SET workspace_id=NULL',/persons\.workspace_id/],
+    ['UPDATE workspace SET id=NULL',/workspace\.id/],
+    ['INSERT INTO persons(id,workspace_id) VALUES(11,8)',/persons\.workspace_id/],
     ['UPDATE response SET unitid=999',/response\.unitid/],
     ['UPDATE booklet SET infoid=999',/Zuordnung/]
   ]){

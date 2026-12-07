@@ -9,7 +9,7 @@ export async function openCodingFile(file,read){
 }
 
 const required={
-  workspace:['id','name'],persons:['id','group','login','code'],
+  workspace:['id','name'],persons:['id','workspace_id','group','login','code'],
   bookletinfo:['id','name'],booklet:['id','personid','infoid'],
   unit:['id','bookletid','name','alias'],
   response:['unitid','variableid','value','status','subform'],
@@ -35,6 +35,9 @@ class FileCodingBox {
     }
     const workspaces=db.selectObjects('SELECT id,name FROM main.workspace LIMIT 2');
     if(workspaces.length!==1)throw Error('Eine Sicherung genau eines Coding-Box-Arbeitsbereichs verwenden.');
+    if(workspaces[0].id==null||db.selectValue(
+      'SELECT EXISTS(SELECT 1 FROM main.persons WHERE workspace_id IS NOT (SELECT id FROM main.workspace))'))
+      throw Error('Ungültige Arbeitsbereichszuordnung: persons.workspace_id muss mit workspace.id übereinstimmen.');
     db.createFunction('fold',(_ctx,s)=>String(s).toLowerCase());
     db.exec(`
       CREATE TEMP TABLE readers(id INTEGER PRIMARY KEY,grp,login,code,needle);
