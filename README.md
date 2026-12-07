@@ -1,8 +1,14 @@
-# IQB-Werkzeuge im Browser · Version 0.4.8
+# IQB-Werkzeuge im Browser · Version 0.5.0
 
 Portierung der Arbeitsabläufe von **IQB-Kodieren 4.3.0.3** und **itc-ToolBox 3.3.0.2**. Die Anwendung läuft als statische Website mit lokaler Dateiverarbeitung; eine Windows-Installation ist nicht erforderlich.
 
-## Freigabe 0.4.8 vom 09.11.2026
+## Version 0.5.0
+
+Die Antwortdatenbank öffnet große SQLite-Sicherungen eines Coding-Box-Arbeitsbereichs in einer schreibgeschützten Direktansicht. Ab 1 GiB wählt sie diese automatisch. Die Arbeitskopie bleibt für die Bearbeitung verfügbar.
+
+[Neuerungen in 0.5.0](docs/releases/v0.5.0.md) · [Versionsinformationen](public/release.json)
+
+## Bisherige Freigabe 0.4.8 vom 09.11.2026
 
 **Windows-kompatibel für die dokumentierten Abläufe.** Für Originalwerte das passende Windows-Profil wählen. Der erweiterte Standardmodus enthält bewusst zusätzliche oder veränderte Funktionen.
 
@@ -18,7 +24,7 @@ Der folgende [GUI-Prüflückenbericht](public/windows-gui-open.html) benennt zeh
 
 Der vor dieser Freigabe geprüfte Commit `1cacb4e97493e429e2efe7a8023ad24f06d70c34` besteht **175/175 Modultests**, **129/129 Browserabläufe** und **12/12 CI-Jobs**. Die folgenden älteren Berichte bleiben als datierte Historie erhalten; sie ersetzen nicht den [aktuellen GUI-Nachweis](public/windows-gui-remaining.html).
 
-[Release-Notizen und Prüfgrenzen](docs/releases/v0.4.8.md) · [Maschinenlesbare Freigabe](public/release.json) · [Abnahme mit Dateien aus tatsächlichen Arbeitsabläufen](docs/EMPIRISCHE-ABNAHME.md). Empirische Studiendateien fehlen; diese spätere Abnahme ist vorbereitet und ausdrücklich ausstehend.
+[Release-Notizen und Prüfgrenzen](docs/releases/v0.4.8.md) · [Maschinenlesbare Freigabe 0.4.8](public/release-0.4.8.json) · [Abnahme mit Dateien aus tatsächlichen Arbeitsabläufen](docs/EMPIRISCHE-ABNAHME.md). Empirische Studiendateien fehlen; diese spätere Abnahme ist vorbereitet und ausdrücklich ausstehend.
 
 ## Testcenter-Pilotdaten vom 04.11.2026
 
@@ -120,7 +126,7 @@ Unter **Antwortdatenbank** lassen sich nun auch vollständige SQLite-Arbeitsbere
 
 **Große Sicherungen direkt ansehen.** Ab 1 GiB öffnet die Dateiauswahl automatisch die schreibgeschützte Direktansicht. Sie unterstützt Sicherungen mit genau einem Coding-Box-Arbeitsbereich. Unter **Datei öffnen als** lässt sich die Direktansicht auch für kleinere Dateien wählen. Für andere Formate kann man ausdrücklich **Arbeitskopie** wählen. Diese lädt die gesamte Datei in den Speicher und kann bei großen Dateien an Browsergrenzen scheitern.
 
-Die Direktansicht liest die lokale Datei abschnittsweise mit [SQLite Wasm](https://github.com/sqlite/sqlite-wasm) ([Lizenz](public/sqlite-wasm-LICENSE.txt)). Sie zeigt jeweils bis zu 100 Antworten oder Logs in Dateireihenfolge, bei Logs zuerst die Testhefte. Gruppen, Personen, Aufgaben und Kodierversionen sind auswählbar. Der Lesepuffer hält höchstens 16 MiB pro Datei. Beim Öffnen prüft die Toolbox die benötigten Spalten und erstellt im Arbeitsspeicher eine Zuordnung der Antwortzeilen zu den Aufgaben. Für Logs geschieht das beim ersten Zugriff oder bei **Datenbank prüfen**. Damit können Filter und Seitenwechsel auf die benötigten Zeilen zugreifen. SQLite, Zuordnungen, die jeweils letzte Trefferliste pro Tabelle und sichtbare Werte benötigen zusätzlichen Speicher. Der Bedarf wächst mit der Zahl der Einträge. Das Öffnen, der erste Logzugriff und die vollständige Prüfung können bei großen Dateien dauern. Die vollständige Integritätsprüfung startet nur auf Anforderung.
+Die Direktansicht liest die lokale Datei abschnittsweise mit [SQLite Wasm](https://github.com/sqlite/sqlite-wasm) ([Lizenz](public/sqlite-wasm-LICENSE.txt)). Sie zeigt jeweils bis zu 100 Antworten oder Logs in Dateireihenfolge, bei Logs zuerst die Testhefte. Gruppen, Personen, Aufgaben und Kodierversionen sind auswählbar. Der Lesepuffer hält höchstens 16 MiB pro Datei. Beim Öffnen prüft die Toolbox die benötigten Spalten und die Zuordnung der Personen zum Arbeitsbereich. Sie erstellt im Arbeitsspeicher eine Zuordnung der Antwortzeilen zu den Aufgaben. Für Logs geschieht das beim ersten Zugriff oder bei **Datenbank prüfen**. Damit können Filter und Seitenwechsel auf die benötigten Zeilen zugreifen. SQLite, Zuordnungen, die jeweils letzte Trefferliste pro Tabelle und sichtbare Werte benötigen zusätzlichen Speicher. Der Bedarf wächst mit der Zahl der Einträge. Das Öffnen, der erste Logzugriff und die vollständige Prüfung können bei großen Dateien dauern. Die vollständige Integritätsprüfung startet nur auf Anforderung.
 
 Die Originaldatei kann unverändert heruntergeladen werden. Die Direktansicht erzeugt keine Browserkopie und unterstützt keine Bearbeitung, Auswertungen oder Formatwechsel. Nach dem Neuladen muss die Datei erneut ausgewählt werden. Ein zuvor gespeicherter Browserstand bleibt separat verfügbar. Beim Ersetzen durch eine neue Arbeitskopie lässt er sich über **Vorherigen Browserstand laden** zurückholen.
 
