@@ -46,8 +46,8 @@ async function largeSnapshot(path){
   }finally{await file.close();}
 }
 
-async function database(page){
-  await page.goto('/');
+async function database(page,url='/'){
+  await page.goto(url);
   await page.getByRole('button',{name:'itc-ToolBox',exact:true}).click();
   await page.getByRole('button',{name:/Antwortdatenbank/}).click();
 }
@@ -83,4 +83,111 @@ test.describe('large local file',()=>{
       await expect(page.locator('#db-check-result')).toContainText('Keine Fehler gefunden');
     }finally{await rm(dir,{recursive:true});}
   });
+});
+
+async function selectSnapshot(page,mode,name,bytes=native()){
+  await page.selectOption('#db-open-mode',mode);
+  await page.setInputFiles('#db-file',{name,mimeType:'application/octet-stream',buffer:Buffer.from(bytes)});
+  await expect(page.locator('#db-summary')).toContainText(name);
+}
+
+for(const replacement of ['new','copy']){
+  test('restore browser-only edits after direct view and '+replacement,async({page})=>{
+    await database(page);
+    await page.click('#db-new');
+    await page.setInputFiles('#db-import-files','public/examples/Antworten-Logs.json');
+    await page.click('#db-import');
+    await expect(page.locator('#db-summary')).toContainText('6Antworten');
+    await selectSnapshot(page,'direct','view.sqlite');
+    if(replacement==='new')await page.click('#db-new');
+    else await selectSnapshot(page,'copy','replacement.sqlite');
+    await expect(page.locator('#db-summary')).toContainText(replacement==='new'?'0Antworten':'3Antworten');
+    await page.click('#db-restore');
+    await page.click('#db-backup');
+    await expect(page.locator('#db-summary')).toContainText('6Antworten');
+    await expect(page.locator('#db-page-status')).toContainText('von 6 Antworten');
+    await page.click('#db-backup');
+    await expect(page.locator('#db-summary')).toContainText(replacement==='new'?'0Antworten':'3Antworten');
+  });
+}
+
+test('an aborted backup keeps the direct view and both stored copies',async({page})=>{
+  await database(page);
+  await selectSnapshot(page,'copy','first.sqlite');
+  await selectSnapshot(page,'copy','second.sqlite');
+  await selectSnapshot(page,'direct','view.sqlite');
+  await page.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value,key){
+      const request=put.call(this,value,key);
+      if(key==='backup'){
+        IDBObjectStore.prototype.put=put;
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  await page.click('#db-new');
+  await expect(page.locator('#notice.error')).toBeVisible();
+  await expect(page.locator('#db-summary')).toContainText('view.sqlite');
+  await page.selectOption('#db-inspect-version','v1');
+  await expect(page.locator('#db-page-status')).toContainText('von 3 Antworten · v1');
+  await page.click('#db-restore');
+  await expect(page.locator('#db-summary')).toContainText('second.sqlite');
+  await page.click('#db-backup');
+  await expect(page.locator('#db-summary')).toContainText('first.sqlite');
+});
+
+test('Vite serves the SQLite worker on cold start and restart',async({page,browserName})=>{
+  test.skip(browserName!=='chromium','One development server smoke test');
+  const {createServer}=await import('vite');
+  const cacheDir=await mkdtemp(join(process.cwd(),'node_modules','.vite-test-'));
+  try{
+    for(const start of ['cold','restart']){
+      const server=await createServer({cacheDir,server:{host:'127.0.0.1',port:0},logLevel:'error'});
+      try{
+        await server.listen();
+        await database(page,server.resolvedUrls.local[0]);
+        await selectSnapshot(page,'direct',start+'.sqlite');
+        await expect(page.locator('#db-page-status')).toContainText('von 3 Antworten');
+        await page.goto('about:blank');
+      }finally{await server.close();}
+    }
+  }finally{await rm(cacheDir,{recursive:true,force:true});}
+});
+
+test('a missing response value column is reported without replacing the open file',async({page})=>{
+  await database(page);
+  await selectSnapshot(page,'direct','good.sqlite');
+  const SQL=await initSqlJs(),db=new SQL.Database(native());
+  db.run('ALTER TABLE response DROP COLUMN value');
+  const buffer=Buffer.from(db.export());db.close();
+  await page.setInputFiles('#db-file',{name:'broken.sqlite',mimeType:'application/octet-stream',buffer});
+  await expect(page.locator('#notice.error')).toContainText('response.value');
+  await expect(page.locator('#db-summary')).toContainText('good.sqlite');
+  await page.selectOption('#db-inspect-version','v2');
+  await expect(page.locator('#db-page-status')).toContainText('von 3 Antworten · v2');
+  await expect(page.locator('#db-table')).toContainText('Zitat');
+});
+
+test('rapid filters skip superseded requests and display the last result',async({page})=>{
+  await database(page);
+  await selectSnapshot(page,'direct','filter.sqlite');
+  await expect(page.locator('#db-page-status')).toContainText('von 3 Antworten');
+  await page.evaluate(()=>{
+    const send=Worker.prototype.postMessage;
+    window.searches=[];
+    Worker.prototype.postMessage=function(message,...rest){
+      if(message.op==='db-page')window.searches.push(message.args.search);
+      return send.call(this,message,...rest);
+    };
+    for(const search of ['001','obsolete','absent']){
+      document.querySelector('#db-search').value=search;
+      document.querySelector('#db-filter').click();
+    }
+  });
+  await expect(page.locator('#db-page-status')).toContainText('Keine passenden Einträge');
+  const searches=await page.evaluate(()=>window.searches);
+  expect(searches).not.toContain('obsolete');
+  expect(searches.at(-1)).toBe('absent');
 });

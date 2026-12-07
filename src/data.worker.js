@@ -39,6 +39,7 @@ async function run(op,args,progress) {
       try{info=next.summary();}catch(error){next.close();throw error;}
       db?.close();db=next;return info;
     }
+    case 'close-db':db?.close();db=null;return null;
     case 'db-summary':return requireDB().summary();
     case 'db-page':return requireDB().direct?db.page(args):databasePage(requireDB().people(args.group||null),args);
     case 'db-import':{const windows=args.windows==='64'?'64':args.windows===true;if(args.files)return importDatabaseFiles(requireDB(),args.files,{windows,merge:args.merge!==false,options:args.options,onWarning:progress});const data=args.people?normalizePeople(args.people,{windows}):people;return requireDB().import(data,{merge:args.merge!==false,windows});}

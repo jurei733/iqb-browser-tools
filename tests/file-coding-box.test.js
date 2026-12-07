@@ -45,3 +45,51 @@ test('failed opens leave a previous snapshot readable, optional logs may be abse
     await assert.rejects(open(new Uint8Array(4096)),/Coding-Box|database/);
   }finally{previous.close();source.close();}
 });
+
+test('reject missing required fields and broken links, allow absent version fields',async()=>{
+  for(const [sql,error] of [
+    ['ALTER TABLE response DROP COLUMN value',/response\.value/],
+    ['ALTER TABLE persons DROP COLUMN "group"',/persons\.group/],
+    ['CREATE TABLE unitlog(unitid,key,ts)',/unitlog\.parameter/],
+    ['UPDATE response SET unitid=999',/response\.unitid/],
+    ['UPDATE booklet SET infoid=999',/Zuordnung/]
+  ]){
+    const db=new SQL.Database(native());
+    try{db.run(sql);await assert.rejects(open(db.export()),error);}
+    finally{db.close();}
+  }
+  const db=new SQL.Database(native());
+  db.run('ALTER TABLE response DROP COLUMN score_v3; CREATE TABLE bookletlog(bookletid,key,parameter,ts); INSERT INTO bookletlog VALUES(999,1,2,3)');
+  const view=await open(db.export());db.close();
+  try{
+    assert.equal(view.page({}).total,3);
+    assert.throws(()=>view.page({mode:'logs'}),/bookletlog\.bookletid/);
+    assert.throws(()=>view.check(),/bookletlog\.bookletid/);
+  }finally{view.close();}
+});
+
+test('filter, page and version changes read only selected payloads across gapped rowids',async()=>{
+  const db=new SQL.Database(native());
+  db.run(`
+    UPDATE response SET rowid=-10 WHERE variableid='b';
+    UPDATE response SET rowid=9007199254740993 WHERE variableid='c';
+    INSERT INTO unit VALUES(41,30,'other','other');
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<6000)
+    INSERT INTO response(rowid,unitid,variableid,value,status,subform)
+      SELECT i+10,41,'filler',printf('%03500d',i),3,'' FROM n;`);
+  const bytes=db.export();db.close();
+  assert.ok(bytes.length>16*1024*1024);
+  let read=0;
+  const view=await openCodingFile({size:bytes.length,slice:(a,b)=>bytes.subarray(a,b)},chunk=>{
+    read+=chunk.length;return chunk;
+  });
+  try{
+    read=0;
+    assert.deepEqual(view.page({unit:'alias'}).rows.map(r=>r.variable),['b','a','c']);
+    view.setVersion('v1');
+    assert.equal(view.page({unit:'alias',page:2,pageSize:1}).rows[0].variable,'c');
+    assert.equal(view.page({unit:'other',page:5999,pageSize:1}).total,6000);
+    assert.equal(view.page({search:'001',page:6002,pageSize:1}).rows[0].variable,'c');
+    assert.ok(read<4*1024*1024,'unexpected source scan: '+read+' bytes');
+  }finally{view.close();}
+});
